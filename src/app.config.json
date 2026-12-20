@@ -1,3 +1,4 @@
 {
-  "relayUrl": ""
+  "apiBaseUrl": "https://api.siliconflow.cn/v1",
+  "apiModel": "Qwen/Qwen2.5-7B-Instruct"
 }

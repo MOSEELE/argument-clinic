@@ -21,6 +21,7 @@ contextBridge.exposeInMainWorld("clinic", {
   deleteRun: id => ipcRenderer.invoke("db:delete-run", id),
   getSettings: () => ipcRenderer.invoke("db:get-settings"),
   saveSettings: data => ipcRenderer.invoke("db:save-settings", data),
+  testApi: () => ipcRenderer.invoke("api:test"),
   importFile: () => ipcRenderer.invoke("file:import"),
   audit: payload => ipcRenderer.invoke("ai:audit", payload),
   exportReport: id => ipcRenderer.invoke("report:export", id),

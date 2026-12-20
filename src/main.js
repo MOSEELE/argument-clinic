@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, dialog, shell } = require("electron");
+const { app, BrowserWindow, ipcMain, dialog, shell, safeStorage } = require("electron");
 const path = require("path");
 const fs = require("fs");
 const initSqlJs = require("sql.js");
@@ -112,6 +112,14 @@ function schema() {
       key TEXT PRIMARY KEY,
       value TEXT NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS ai_usage (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      provider TEXT DEFAULT '',
+      model TEXT DEFAULT '',
+      status TEXT DEFAULT 'started',
+      error_code TEXT DEFAULT '',
+      used_at TEXT NOT NULL
+    );
     CREATE INDEX IF NOT EXISTS idx_versions_project ON versions(project_id, created_at DESC);
     CREATE INDEX IF NOT EXISTS idx_runs_project ON audit_runs(project_id, created_at DESC);
     CREATE INDEX IF NOT EXISTS idx_issues_project ON issues(project_id, state, updated_at DESC);
@@ -189,7 +197,11 @@ function listIssuesInternal(projectId, filter = "active") {
 function getSettingsInternal() {
   const stored = Object.fromEntries(all("SELECT key,value FROM settings").map(r => [r.key, r.value]));
   return {
-    relayUrl: stored.relayUrl || appConfig.relayUrl || "",
+    apiBaseUrl: stored.apiBaseUrl || appConfig.apiBaseUrl || "https://api.siliconflow.cn/v1",
+    apiModel: stored.apiModel || appConfig.apiModel || "Qwen/Qwen2.5-7B-Instruct",
+    hasApiKey: Boolean(stored.apiKeyEncrypted),
+    usageCount: get("SELECT COUNT(*) AS count FROM ai_usage").count,
+    usageLimit: 3,
     onboardingDone: stored.onboardingDone === "1",
     allowDemo: stored.allowDemo !== "0",
     dataPath: dbPath
@@ -197,11 +209,42 @@ function getSettingsInternal() {
 }
 
 function saveSettingsInternal(data) {
-  const allowed = ["relayUrl", "onboardingDone", "allowDemo"];
+  const allowed = ["apiBaseUrl", "apiModel", "onboardingDone", "allowDemo"];
   for (const key of allowed) if (Object.prototype.hasOwnProperty.call(data, key)) {
     run("INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", [key, typeof data[key] === "boolean" ? (data[key] ? "1" : "0") : String(data[key] || "").trim()]);
   }
+  if (data.clearApiKey) run("DELETE FROM settings WHERE key='apiKeyEncrypted'");
+  if (typeof data.apiKey === "string" && data.apiKey.trim()) {
+    if (!safeStorage.isEncryptionAvailable()) throw new Error("当前系统无法使用 Windows 安全存储，密钥未保存");
+    const encrypted = safeStorage.encryptString(data.apiKey.trim()).toString("base64");
+    run("INSERT INTO settings(key,value) VALUES('apiKeyEncrypted',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", [encrypted]);
+  }
   return getSettingsInternal();
+}
+
+function getApiKeyInternal() {
+  const stored = get("SELECT value FROM settings WHERE key='apiKeyEncrypted'");
+  if (!stored?.value) throw Object.assign(new Error("尚未配置 API Key，请先到设置与帮助中填写"), { code: "NO_API_KEY" });
+  if (!safeStorage.isEncryptionAvailable()) throw Object.assign(new Error("当前系统无法解密已保存的 API Key"), { code: "KEY_STORAGE_UNAVAILABLE" });
+  try { return safeStorage.decryptString(Buffer.from(stored.value, "base64")); }
+  catch { throw Object.assign(new Error("已保存的 API Key 无法解密，请清除后重新填写"), { code: "KEY_DECRYPT_FAILED" }); }
+}
+
+async function testApiConnection() {
+  const settings = getSettingsInternal();
+  const apiKey = getApiKeyInternal();
+  if (!/^https?:\/\//i.test(settings.apiBaseUrl)) throw Object.assign(new Error("API 地址格式不正确"), { code: "BAD_API_URL" });
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 20000);
+  try {
+    const response = await fetch(settings.apiBaseUrl.replace(/\/$/, "") + "/models", { headers: { authorization: "Bearer " + apiKey }, signal: controller.signal });
+    if (response.status === 401 || response.status === 403) return { ok: false, message: "API Key 无效或没有权限" };
+    if (response.status === 429) return { ok: false, message: "服务已限速，请稍后再试；本次检查不计入三次询问" };
+    if (!response.ok) return { ok: false, message: `服务返回 HTTP ${response.status}，请核对 API 地址` };
+    return { ok: true, message: `连接成功；已配置模型 ${settings.apiModel}。本次检查不计入三次询问。` };
+  } catch {
+    return { ok: false, message: "无法连接 API 地址，请检查网络与服务商地址" };
+  } finally { clearTimeout(timer); }
 }
 
 async function initDatabase() {
@@ -229,6 +272,16 @@ function updateIssueState(issueId, state) {
   run("UPDATE issues SET state=?, updated_at=? WHERE id=?", [state, now(), issueId]);
 }
 
+const AUDIT_PROMPT = [
+  "你是严谨的本科毕业论文审稿人，服务对象主要来自人文社科、管理、教育类本科专业。",
+  "任务：只检查所给文本中可直接定位的论证问题，包括证据缺失、证据不足、推理跳跃、缺少反方考虑、核心概念不清。",
+  "禁止代写正文，禁止补造文献、作者、数据、引文，禁止判断未提供的外部事实真伪。",
+  "每条问题必须引用原文中的一小段连续文字，quote 必须是输入文本的逐字子串，不得改写或添加省略号。",
+  "只报告最多 8 个最有价值的问题；如果没有足够依据，可以少报或不报。",
+  "只输出一个 JSON 对象，不要 Markdown。格式：{\"items\":[{\"type\":\"evidence_missing|evidence_weak|reasoning_gap|counterargument|concept_unclear\",\"severity\":1,\"quote\":\"原文子串\",\"section\":\"章节名，未知则写未标注章节\",\"title\":\"短标题\",\"diagnosis\":\"具体指出缺失什么及为何影响论证\",\"question\":\"向作者提出一个可回答的追问\",\"evidence_tip\":\"作者应补充何种证据或说明\"}]}.",
+  "severity: 1=提示，2=重要，3=关键。用中文回答。"
+].join("\n");
+
 async function callAudit(payload) {
   const project = get("SELECT * FROM projects WHERE id=?", [payload.projectId]);
   const version = get("SELECT * FROM versions WHERE id=? AND project_id=?", [payload.versionId, payload.projectId]);
@@ -246,22 +299,43 @@ async function callAudit(payload) {
     result = mockAudit(masked);
     model = "内置演示规则（非真实 AI）";
   } else {
-    if (!/^https?:\/\//i.test(settings.relayUrl)) throw Object.assign(new Error("尚未配置云端中转地址，请先到设置中填写，或使用演示分析"), { code: "NO_RELAY" });
+    if (settings.usageCount >= settings.usageLimit) throw Object.assign(new Error(`当前用户已完成 ${settings.usageLimit} 次真实模型询问，额度已用完`), { code: "USAGE_LIMIT" });
+    const apiKey = getApiKeyInternal();
+    if (!/^https?:\/\//i.test(settings.apiBaseUrl)) throw Object.assign(new Error("API 地址必须以 http:// 或 https:// 开头"), { code: "BAD_API_URL" });
+    model = settings.apiModel;
+    const usageId = transaction(() => {
+      run("INSERT INTO ai_usage(provider,model,status,used_at) VALUES(?,?,?,?)", [settings.apiBaseUrl, model, "started", now()]);
+      return get("SELECT last_insert_rowid() AS id").id;
+    });
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 60000);
+    let upstreamStatus = 0;
     try {
-      const response = await fetch(settings.relayUrl.replace(/\/$/, "") + "/api/audit", {
+      const response = await fetch(settings.apiBaseUrl.replace(/\/$/, "") + "/chat/completions", {
         method: "POST", signal: controller.signal,
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ text: masked, project: { discipline: project.discipline, researchQuestion: project.research_question }, clientVersion: app.getVersion() })
+        headers: { "content-type": "application/json", authorization: "Bearer " + apiKey },
+        body: JSON.stringify({
+          model, temperature: 0.1, max_tokens: 2600,
+          response_format: { type: "json_object" },
+          messages: [{ role: "system", content: AUDIT_PROMPT }, { role: "user", content: "待体检论文文本：\n\n" + masked }]
+        })
       });
+      upstreamStatus = response.status;
       const data = await response.json().catch(() => ({}));
-      if (!response.ok) throw Object.assign(new Error(data.message || `分析服务返回 ${response.status}`), { code: data.code || "RELAY_ERROR" });
-      result = data;
-      model = data.model || "";
+      if (response.status === 401 || response.status === 403) throw Object.assign(new Error("API Key 无效或没有调用该模型的权限"), { code: "API_KEY_INVALID" });
+      if (response.status === 429) throw Object.assign(new Error("模型服务已限速，本次请求已计数，请检查额度与限流说明"), { code: "UPSTREAM_RATE_LIMITED" });
+      if (!response.ok) throw Object.assign(new Error(data?.error?.message || data?.message || `模型服务返回 ${response.status}`), { code: "UPSTREAM_ERROR" });
+      result = data?.choices?.[0]?.message?.content;
+      if (!result) throw Object.assign(new Error("模型没有返回可用内容"), { code: "EMPTY_MODEL_RESPONSE" });
+      normalizeItems(result, masked);
+      transaction(() => { run("UPDATE ai_usage SET status='success',error_code='' WHERE id=?", [usageId]); });
     } catch (error) {
-      if (error.name === "AbortError") throw Object.assign(new Error("分析服务响应超时，请稍后重试；当前论文和设置均已保留"), { code: "TIMEOUT" });
-      throw error;
+      const code = error.name === "AbortError" ? "TIMEOUT" : error.code || "NETWORK_ERROR";
+      const message = error.name === "AbortError" ? "模型响应超时；本次询问已计数，当前论文和设置均已保留" : error.message;
+      transaction(() => { run("UPDATE ai_usage SET status='failed',error_code=? WHERE id=?", [code, usageId]); });
+      if (error.name === "AbortError") throw Object.assign(new Error(message), { code });
+      if (error.code) throw error;
+      throw Object.assign(new Error(message || "无法连接模型服务，请检查网络和 API 地址；本次询问已计数"), { code });
     } finally { clearTimeout(timer); }
   }
   const items = normalizeItems(result, masked);
@@ -293,7 +367,8 @@ async function callAudit(payload) {
     const newCount = items.length - retained;
     run("UPDATE audit_runs SET new_count=?,retained_count=?,not_detected_count=? WHERE id=?", [newCount, retained, notDetected, runId]);
     run("UPDATE projects SET updated_at=? WHERE id=?", [created, payload.projectId]);
-    return get("SELECT * FROM audit_runs WHERE id=?", [runId]);
+    const saved = get("SELECT * FROM audit_runs WHERE id=?", [runId]);
+    return { ...saved, usage_used: get("SELECT COUNT(*) AS count FROM ai_usage").count, usage_limit: 3 };
   });
 }
 
@@ -397,6 +472,7 @@ function registerIpc() {
   ipcMain.handle("db:delete-run", (_, id) => transaction(() => { run("DELETE FROM issues WHERE first_run_id=?", [id]); run("DELETE FROM audit_runs WHERE id=?", [id]); return true; }));
   ipcMain.handle("db:get-settings", () => getSettingsInternal());
   ipcMain.handle("db:save-settings", (_, data) => transaction(() => saveSettingsInternal(data)));
+  ipcMain.handle("api:test", () => testApiConnection());
   ipcMain.handle("file:import", importDocument);
   ipcMain.handle("ai:audit", (_, payload) => callAudit(payload));
   ipcMain.handle("report:export", (_, id) => exportReport(id));
@@ -427,8 +503,11 @@ function createWindow() {
         await mainWindow.webContents.executeJavaScript("document.querySelector('#finishOnboard')?.click()");
         await wait(900);
         fs.writeFileSync(path.join(output, "02-dashboard.png"), (await mainWindow.webContents.capturePage()).toPNG());
-        const flow = await mainWindow.webContents.executeJavaScript(`(async()=>{const projects=await window.clinic.listProjects();const p=projects[0];const detail=await window.clinic.getProject(p.id);const v=detail.versions[0];const run=await window.clinic.audit({projectId:p.id,versionId:v.id,text:v.content,scopeTitle:"全文",forceDemo:true});const issues=await window.clinic.listIssues(p.id,"active");return {project:p.id,version:v.id,run:run.id,newCount:run.new_count,issues:issues.length,title:document.title,bodyText:document.body.innerText.slice(0,200)}})()`);
+        const flow = await mainWindow.webContents.executeJavaScript(`(async()=>{const liveUrl=${JSON.stringify(process.env.CLINIC_SMOKE_LIVE_URL || "")};const projects=await window.clinic.listProjects();const p=projects[0];const detail=await window.clinic.getProject(p.id);const v=detail.versions[0];const run=await window.clinic.audit({projectId:p.id,versionId:v.id,text:v.content,scopeTitle:"全文",forceDemo:true});const issues=await window.clinic.listIssues(p.id,"active");await window.clinic.saveSettings({apiKey:"sk-smoke-secret-must-not-leak",apiBaseUrl:liveUrl||"https://api.siliconflow.cn/v1",apiModel:"smoke-model"});const secured=await window.clinic.getSettings();let live=null;if(liveUrl){let ok=0;let fourth="";for(let i=0;i<3;i++){const r=await window.clinic.audit({projectId:p.id,versionId:v.id,text:v.content,scopeTitle:"全文",forceDemo:false});if(r.mode==="live")ok++;}try{await window.clinic.audit({projectId:p.id,versionId:v.id,text:v.content,scopeTitle:"全文",forceDemo:false});}catch(e){fourth=e.message||String(e);}const end=await window.clinic.getSettings();live={successfulCalls:ok,fourthBlocked:fourth.includes("额度已用完"),usageCount:end.usageCount};}return {project:p.id,version:v.id,run:run.id,newCount:run.new_count,issues:issues.length,title:document.title,keyStoredEncrypted:secured.hasApiKey&&!JSON.stringify(secured).includes("sk-smoke-secret-must-not-leak"),live,bodyText:document.body.innerText.slice(0,200)}})()`);
         fs.writeFileSync(path.join(output, "smoke-result.json"), JSON.stringify(flow, null, 2));
+        await mainWindow.webContents.executeJavaScript("document.querySelector('[data-route=\"settings\"]').click()");
+        await wait(900);
+        fs.writeFileSync(path.join(output, "05-settings.png"), (await mainWindow.webContents.capturePage()).toPNG());
         await mainWindow.webContents.executeJavaScript("document.querySelector('[data-route=\"audit\"]').click()");
         await wait(900);
         fs.writeFileSync(path.join(output, "03-audit.png"), (await mainWindow.webContents.capturePage()).toPNG());

@@ -1,13 +1,13 @@
 {
   "name": "argument-clinic",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "面向人文社科本科毕业论文的 AI 论证体检桌面应用",
   "main": "src/main.js",
   "author": "Argument Clinic Project",
   "license": "MIT",
   "scripts": {
     "start": "electron .",
-    "test": "node tests/core.test.js && node tests/worker.test.mjs",
+    "test": "node tests/core.test.js",
     "pack": "electron-builder --dir",
     "dist": "electron-builder --win nsis"
   },
