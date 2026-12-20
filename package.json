@@ -1,0 +1,60 @@
+{
+  "name": "argument-clinic",
+  "version": "0.3.0",
+  "description": "面向人文社科本科毕业论文的 AI 论证体检桌面应用",
+  "main": "src/main.js",
+  "author": "Argument Clinic Project",
+  "license": "MIT",
+  "scripts": {
+    "start": "electron .",
+    "test": "node tests/core.test.js && node tests/worker.test.mjs",
+    "pack": "electron-builder --dir",
+    "dist": "electron-builder --win nsis"
+  },
+  "dependencies": {
+    "mammoth": "^1.9.1",
+    "sql.js": "^1.13.0"
+  },
+  "devDependencies": {
+    "electron": "^37.2.0",
+    "electron-builder": "^26.0.12"
+  },
+  "build": {
+    "appId": "cn.argumentclinic.desktop",
+    "productName": "论文论证体检台",
+    "asar": false,
+    "electronDist": "node_modules/electron/dist",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "src/**/*",
+      "assets/**/*",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "assets/icon.ico",
+      "artifactName": "论文论证体检台-Setup-${version}.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "论文论证体检台",
+      "installerIcon": "assets/icon.ico",
+      "uninstallerIcon": "assets/icon.ico",
+      "installerHeaderIcon": "assets/icon.ico",
+      "runAfterFinish": true
+    }
+  }
+}

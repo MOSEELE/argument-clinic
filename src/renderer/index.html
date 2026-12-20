@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src https: http://127.0.0.1:* http://localhost:*;">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>论文论证体检台</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-mark"><span>论</span></div>
+        <div><strong>论证体检台</strong><small>ARGUMENT CLINIC</small></div>
+      </div>
+      <nav class="nav" aria-label="主导航">
+        <button class="nav-item active" data-route="dashboard"><span class="nav-icon">⌂</span><span>今日工作台</span></button>
+        <button class="nav-item" data-route="projects"><span class="nav-icon">▤</span><span>论文与版本</span></button>
+        <button class="nav-item" data-route="audit"><span class="nav-icon">◎</span><span>论证体检</span><em class="ai-dot">AI</em></button>
+        <button class="nav-item" data-route="issues"><span class="nav-icon">◇</span><span>问题与回应</span><b id="issueNavCount" hidden>0</b></button>
+        <button class="nav-item" data-route="reports"><span class="nav-icon">▥</span><span>体检报告</span></button>
+      </nav>
+      <div class="sidebar-spacer"></div>
+      <div class="local-card"><span class="pulse"></span><div><strong>本地优先</strong><small>全文保存在这台电脑<br>仅所选章节脱敏后发送</small></div></div>
+      <button class="nav-item secondary" data-route="settings"><span class="nav-icon">⚙</span><span>设置与帮助</span></button>
+      <div class="sidebar-foot">v<span id="appVersion">0.3.0</span> · 课程标志性成果</div>
+    </aside>
+
+    <main class="main">
+      <header class="topbar">
+        <div><div class="eyebrow" id="pageEyebrow">工作台</div><h1 id="pageTitle">让每个结论都经得起追问</h1></div>
+        <div class="top-actions"><div class="context-chip"><span class="dot"></span><span id="contextName">正在载入…</span></div><button class="btn ghost small" id="quickNew">＋ 新建论文</button></div>
+      </header>
+      <section class="view" id="view" aria-live="polite"></section>
+    </main>
+  </div>
+  <div id="toastRoot" class="toast-root"></div>
+  <div id="modalRoot"></div>
+  <div id="loadingCurtain" class="loading-curtain" hidden><div class="loader-card"><div class="loader-orbit"></div><strong>正在审阅论证结构</strong><p id="loadingText">正在整理所选文本并发送至中转服务…</p></div></div>
+  <script src="renderer.js"></script>
+</body>
+</html>
