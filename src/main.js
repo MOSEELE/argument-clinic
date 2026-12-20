@@ -396,10 +396,12 @@ function reportHtml(runId) {
   const audit = get("SELECT * FROM audit_runs WHERE id=?", [runId]);
   if (!audit) throw new Error("报告不存在");
   const project = get("SELECT * FROM projects WHERE id=?", [audit.project_id]);
-  const issues = all("SELECT * FROM issues WHERE first_run_id=? OR last_seen_run_id=? OR resolved_run_id=?", [runId, runId, runId]);
+  const issues = all("SELECT * FROM issues WHERE last_seen_run_id=? ORDER BY severity DESC,id", [runId]);
+  const notDetected = all("SELECT * FROM issues WHERE resolved_run_id=? ORDER BY severity DESC,id", [runId]);
   const mode = audit.mode === "live" ? `真实模型：${audit.model || "云端模型"}` : "演示分析（非真实 AI，不用于正式结论）";
   const cards = issues.map((issue, index) => `<section class="issue"><div class="meta"><b>${index + 1}. ${escapeHtml(issue.title)}</b><span>${escapeHtml(issue.type)} · 严重度 ${issue.severity}</span></div><blockquote>${escapeHtml(issue.quote || "（未定位到原文片段）")}</blockquote><p><b>诊断：</b>${escapeHtml(issue.diagnosis)}</p><p><b>追问：</b>${escapeHtml(issue.question)}</p><p><b>建议补充：</b>${escapeHtml(issue.evidence_tip)}</p></section>`).join("");
-  return `<!doctype html><html lang="zh-CN"><meta charset="utf-8"><style>@page{size:A4;margin:18mm 17mm}body{font-family:"Microsoft YaHei",sans-serif;color:#1d2924;line-height:1.75;font-size:10.5pt}h1{font-family:"SimSun",serif;font-size:22pt;margin:0 0 6px}p{margin:5px 0}.kicker{color:#176b5b;font-weight:700;letter-spacing:2px}.meta{display:flex;justify-content:space-between;border-bottom:1px solid #d4d9d5;padding-bottom:6px}.summary{background:#eef4f1;padding:10px 14px;margin:14px 0}.issue{break-inside:avoid;border:1px solid #d9dfdb;padding:10px 13px;margin:10px 0}blockquote{margin:8px 0;padding:7px 10px;background:#f6f4ee;border-left:3px solid #b88a45}.muted{color:#66726b;font-size:9pt}footer{margin-top:18px;border-top:1px solid #d4d9d5;padding-top:8px;color:#66726b;font-size:9pt}</style><body><div class="kicker">ARGUMENT CLINIC · 论证体检报告</div><h1>${escapeHtml(project.thesis_title || project.name)}</h1><p>${escapeHtml(project.discipline)} · ${escapeHtml(audit.scope_title)} · ${escapeHtml(audit.created_at.slice(0,10))}</p><div class="summary"><b>本轮概览：</b>新增 ${audit.new_count} 项，持续 ${audit.retained_count} 项，上轮问题中本轮未再检出 ${audit.not_detected_count} 项。<br><b>分析方式：</b>${escapeHtml(mode)}。${audit.masked_count ? "发送前已在本机进行隐私脱敏。" : ""}</div><p class="muted">说明：本报告只基于所提交文本进行论证提示，不代表事实真伪核验，也不能保证发现全部问题。AI 不提供论文代写或虚构文献。</p>${cards || "<p>本次分析没有发现可定位的问题。</p>"}<footer>由论文论证体检台在本机生成 · 请结合导师意见与论文原文审慎判断</footer></body></html>`;
+  const oldCards = notDetected.map(issue => `<li>${escapeHtml(issue.title)}：${escapeHtml(issue.quote || "未定位原句")}</li>`).join("");
+  return `<!doctype html><html lang="zh-CN"><meta charset="utf-8"><style>@page{size:A4;margin:18mm 17mm}body{font-family:"Microsoft YaHei",sans-serif;color:#1d2924;line-height:1.75;font-size:10.5pt}h1{font-family:"SimSun",serif;font-size:22pt;margin:0 0 6px}p{margin:5px 0}.kicker{color:#176b5b;font-weight:700;letter-spacing:2px}.meta{display:flex;justify-content:space-between;border-bottom:1px solid #d4d9d5;padding-bottom:6px}.summary{background:#eef4f1;padding:10px 14px;margin:14px 0}.issue{break-inside:avoid;border:1px solid #d9dfdb;padding:10px 13px;margin:10px 0}blockquote{margin:8px 0;padding:7px 10px;background:#f6f4ee;border-left:3px solid #b88a45}.muted{color:#66726b;font-size:9pt}.resolved{margin:16px 0;padding:10px 16px;background:#f7f5ef;border:1px solid #dedbd1}footer{margin-top:18px;border-top:1px solid #d4d9d5;padding-top:8px;color:#66726b;font-size:9pt}</style><body><div class="kicker">ARGUMENT CLINIC · 论证体检报告</div><h1>${escapeHtml(project.thesis_title || project.name)}</h1><p>${escapeHtml(project.discipline)} · ${escapeHtml(audit.scope_title)} · ${escapeHtml(audit.created_at.slice(0,10))}</p><div class="summary"><b>本轮概览：</b>本轮共检出 ${issues.length} 项（新增 ${audit.new_count}，持续 ${audit.retained_count}），上轮问题中本轮未再检出 ${audit.not_detected_count} 项。<br><b>分析方式：</b>${escapeHtml(mode)}。${audit.masked_count ? "发送前已在本机进行隐私脱敏。" : ""}</div><p class="muted">说明：本报告只基于所提交文本进行论证提示，不代表事实真伪核验，也不能保证发现全部问题。AI 不提供论文代写或虚构文献。</p><h3>本轮检出的问题</h3>${cards || "<p>本次分析没有发现可定位的问题。</p>"}${notDetected.length ? `<div class="resolved"><b>上轮问题中本轮未再检出（不等于已经证明解决）</b><ul>${oldCards}</ul></div>` : ""}<footer>由论文论证体检台在本机生成 · 请结合导师意见与论文原文审慎判断</footer></body></html>`;
 }
 
 async function exportReport(runId) {
@@ -467,7 +469,11 @@ function registerIpc() {
   ipcMain.handle("db:list-runs", (_, projectId) => all("SELECT * FROM audit_runs WHERE project_id=? ORDER BY id DESC", [projectId]));
   ipcMain.handle("db:get-run", (_, id) => {
     const audit = get("SELECT * FROM audit_runs WHERE id=?", [id]); if (!audit) throw new Error("报告不存在");
-    return { audit, issues: all("SELECT * FROM issues WHERE first_run_id=? OR last_seen_run_id=? OR resolved_run_id=? ORDER BY severity DESC,id", [id,id,id]) };
+    return {
+      audit,
+      issues: all("SELECT * FROM issues WHERE last_seen_run_id=? ORDER BY severity DESC,id", [id]),
+      notDetected: all("SELECT * FROM issues WHERE resolved_run_id=? ORDER BY severity DESC,id", [id])
+    };
   });
   ipcMain.handle("db:delete-run", (_, id) => transaction(() => { run("DELETE FROM issues WHERE first_run_id=?", [id]); run("DELETE FROM audit_runs WHERE id=?", [id]); return true; }));
   ipcMain.handle("db:get-settings", () => getSettingsInternal());
