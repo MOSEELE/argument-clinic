@@ -237,6 +237,19 @@ function showOnboarding() {
   $("#finishOnboard").onclick = async () => { await window.clinic.saveSettings({ onboardingDone: true }); state.settings.onboardingDone = true; closeModal(); toast("已创建虚构示例项目，可先体验完整流程"); };
 }
 
+const renderSettingsBase = renderSettings;
+renderSettings = async function () {
+  await renderSettingsBase();
+  const base = $("#apiBaseUrl"); const model = $("#apiModel");
+  if (base) {
+    base.placeholder = "https://api.deepseek.com/v1";
+    base.nextElementSibling.textContent = "DeepSeek 官方 OpenAI 兼容基础地址为 https://api.deepseek.com/v1，末尾不需要斜杠。";
+  }
+  if (model) {
+    model.placeholder = "deepseek-chat";
+    model.nextElementSibling.textContent = "默认使用 deepseek-chat，支持 JSON 输出；请确认 DeepSeek 账户有可用余额。";
+  }
+};
 document.addEventListener("keydown", event => { if (event.key === "Escape") closeModal(); });
 window.addEventListener("error", event => toast(event.message || "界面出现未预期错误", "error"));
 init().catch(error => { document.body.innerHTML = `<pre style="padding:30px;white-space:pre-wrap">启动失败：${esc(error.stack || error)}</pre>`; });
