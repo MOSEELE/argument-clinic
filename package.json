@@ -1,6 +1,6 @@
 {
   "name": "argument-clinic",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "description": "面向人文社科本科毕业论文的 AI 论证体检桌面应用",
   "main": "src/main.js",
   "author": "Argument Clinic Project",

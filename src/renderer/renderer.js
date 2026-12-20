@@ -151,6 +151,7 @@ function headings(text) {
   return out.map((item, i) => ({ title: item.title, text: lines.slice(item.index, i + 1 < out.length ? out[i + 1].index : lines.length).join("\n").trim() }));
 }
 async function renderAudit() {
+  state.settings = await window.clinic.getSettings();
   if (!state.currentProjectId) { location.hash = ""; $("#view").innerHTML = `<div class="card empty"><div class="empty-mark">检</div><h3>先创建一篇论文</h3><p>有正文后才能开始论证体检。</p><button class="btn primary" id="auditNew">新建论文</button></div>`; $("#auditNew").onclick = () => openProjectModal(); return; }
   await loadCurrentProject(); const versions = state.currentProject?.versions || [];
   if (!versions.length) { $("#view").innerHTML = `<div class="card empty"><div class="empty-mark">稿</div><h3>还没有可体检的正文</h3><p>先在当前论文中保存一个初稿版本。</p><button class="btn primary" id="auditAddVersion">添加初稿</button></div>`; $("#auditAddVersion").onclick = () => openVersionModal(state.currentProjectId); return; }
@@ -175,7 +176,8 @@ async function executeAudit(forceDemo) {
   state.auditStatus = null; loading(true, forceDemo ? "正在生成本地演示结果…" : "正在发送脱敏后的所选章节，并等待模型逐条定位…"); $("#runLive").disabled = true;
   try {
     const run = await window.clinic.audit({ projectId: state.currentProjectId, versionId: state.auditVersionId, text: state.auditText.trim(), scopeTitle: state.auditScopeTitle, forceDemo });
-    loading(false); toast(`体检完成：新增 ${run.new_count} 项，持续 ${run.retained_count} 项${run.not_detected_count ? `，${run.not_detected_count} 项本轮未再检出` : ""}`);
+    state.settings = await window.clinic.getSettings();
+    loading(false); toast(`体检完成：新增 ${run.new_count} 项，持续 ${run.retained_count} 项${run.not_detected_count ? `，${run.not_detected_count} 项本轮未再检出` : ""}。真实询问剩余 ${Math.max(0, state.settings.usageLimit - state.settings.usageCount)} 次`);
     state.selectedIssueId = null; state.issueFilter = "active"; state.route = "issues"; await refreshNavCount(); await render();
   } catch (error) {
     loading(false); const message = error.message || "体检失败，请稍后重试"; const limit = message.includes("额度已用完"); const missing = message.includes("尚未配置 API Key"); state.auditStatus = { kind: "error", title: limit ? "三次真实询问已用完" : missing ? "尚未配置 API Key" : "本轮体检没有完成", message: (limit ? "这是本地产品额度限制；你仍可使用演示分析、修改论文和查看历史报告。" : message + "。当前文字仍保留在输入框中。") }; await renderAudit(); if ($("#runLive")) $("#runLive").disabled = limit; toast(message, "error");
