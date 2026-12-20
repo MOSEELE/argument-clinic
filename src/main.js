@@ -327,15 +327,16 @@ async function callAudit(payload) {
       if (!response.ok) throw Object.assign(new Error(data?.error?.message || data?.message || `模型服务返回 ${response.status}`), { code: "UPSTREAM_ERROR" });
       result = data?.choices?.[0]?.message?.content;
       if (!result) throw Object.assign(new Error("模型没有返回可用内容"), { code: "EMPTY_MODEL_RESPONSE" });
-      normalizeItems(result, masked);
+      try { normalizeItems(result, masked); }
+      catch { throw Object.assign(new Error("模型返回的结构化结果无法解析；本次询问已计数，请稍后重试"), { code: "MODEL_JSON_INVALID" }); }
       transaction(() => { run("UPDATE ai_usage SET status='success',error_code='' WHERE id=?", [usageId]); });
     } catch (error) {
       const code = error.name === "AbortError" ? "TIMEOUT" : error.code || "NETWORK_ERROR";
-      const message = error.name === "AbortError" ? "模型响应超时；本次询问已计数，当前论文和设置均已保留" : error.message;
+      const friendly = error.name === "AbortError" ? "模型响应超时；本次询问已计数，当前论文和设置均已保留" : "无法连接模型服务，请检查网络和 API 地址；本次询问已计数，当前文字已保留";
       transaction(() => { run("UPDATE ai_usage SET status='failed',error_code=? WHERE id=?", [code, usageId]); });
-      if (error.name === "AbortError") throw Object.assign(new Error(message), { code });
-      if (error.code) throw error;
-      throw Object.assign(new Error(message || "无法连接模型服务，请检查网络和 API 地址；本次询问已计数"), { code });
+      if (error.name === "AbortError") throw Object.assign(new Error(friendly), { code });
+      if (["API_KEY_INVALID", "UPSTREAM_RATE_LIMITED", "UPSTREAM_ERROR", "EMPTY_MODEL_RESPONSE", "MODEL_JSON_INVALID"].includes(error.code)) throw error;
+      throw Object.assign(new Error(friendly), { code: "NETWORK_ERROR" });
     } finally { clearTimeout(timer); }
   }
   const items = normalizeItems(result, masked);

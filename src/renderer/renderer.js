@@ -180,7 +180,7 @@ async function executeAudit(forceDemo) {
     loading(false); toast(`体检完成：新增 ${run.new_count} 项，持续 ${run.retained_count} 项${run.not_detected_count ? `，${run.not_detected_count} 项本轮未再检出` : ""}。真实询问剩余 ${Math.max(0, state.settings.usageLimit - state.settings.usageCount)} 次`);
     state.selectedIssueId = null; state.issueFilter = "active"; state.route = "issues"; await refreshNavCount(); await render();
   } catch (error) {
-    loading(false); const message = error.message || "体检失败，请稍后重试"; const limit = message.includes("额度已用完"); const missing = message.includes("尚未配置 API Key"); state.auditStatus = { kind: "error", title: limit ? "三次真实询问已用完" : missing ? "尚未配置 API Key" : "本轮体检没有完成", message: (limit ? "这是本地产品额度限制；你仍可使用演示分析、修改论文和查看历史报告。" : message + "。当前文字仍保留在输入框中。") }; await renderAudit(); if ($("#runLive")) $("#runLive").disabled = limit; toast(message, "error");
+    loading(false); const rawMessage = error.message || "体检失败，请稍后重试"; const message = rawMessage.replace(/^Error invoking remote method '[^']+': Error:\s*/, ""); const limit = message.includes("额度已用完"); const missing = message.includes("尚未配置 API Key"); state.auditStatus = { kind: "error", title: limit ? "三次真实询问已用完" : missing ? "尚未配置 API Key" : "本轮体检没有完成", message: (limit ? "这是本地产品额度限制；你仍可使用演示分析、修改论文和查看历史报告。" : message + "。当前文字仍保留在输入框中。") }; await renderAudit(); if ($("#runLive")) $("#runLive").disabled = limit; toast(message, "error");
   }
 }
 
