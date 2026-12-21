@@ -177,10 +177,10 @@ async function executeAudit(forceDemo) {
   try {
     const run = await window.clinic.audit({ projectId: state.currentProjectId, versionId: state.auditVersionId, text: state.auditText.trim(), scopeTitle: state.auditScopeTitle, forceDemo });
     state.settings = await window.clinic.getSettings();
-    loading(false); toast(`体检完成：新增 ${run.new_count} 项，持续 ${run.retained_count} 项${run.not_detected_count ? `，${run.not_detected_count} 项本轮未再检出` : ""}。真实询问剩余 ${Math.max(0, state.settings.usageLimit - state.settings.usageCount)} 次`);
+    loading(false); toast(`体检完成：新增 ${run.new_count} 项，持续 ${run.retained_count} 项${run.not_detected_count ? `，${run.not_detected_count} 项本轮未再检出` : ""}`);
     state.selectedIssueId = null; state.issueFilter = "active"; state.route = "issues"; await refreshNavCount(); await render();
   } catch (error) {
-    loading(false); const rawMessage = error.message || "体检失败，请稍后重试"; const message = rawMessage.replace(/^Error invoking remote method '[^']+': Error:\s*/, ""); const limit = message.includes("额度已用完"); const missing = message.includes("尚未配置 API Key"); state.auditStatus = { kind: "error", title: limit ? "三次真实询问已用完" : missing ? "尚未配置 API Key" : "本轮体检没有完成", message: (limit ? "这是本地产品额度限制；你仍可使用演示分析、修改论文和查看历史报告。" : message + "。当前文字仍保留在输入框中。") }; await renderAudit(); if ($("#runLive")) $("#runLive").disabled = limit; toast(message, "error");
+    loading(false); const rawMessage = error.message || "体检失败，请稍后重试"; const message = rawMessage.replace(/^Error invoking remote method '[^']+': Error:\s*/, ""); const missing = message.includes("尚未配置 API Key"); state.auditStatus = { kind: "error", title: missing ? "尚未配置 API Key" : "本轮体检没有完成", message: message + "。当前文字仍保留在输入框中。" }; await renderAudit(); if ($("#runLive")) $("#runLive").disabled = false; toast(message, "error");
   }
 }
 
@@ -256,6 +256,42 @@ renderSettings = async function () {
     model.placeholder = "deepseek-chat";
     model.nextElementSibling.textContent = "默认使用 deepseek-chat，支持 JSON 输出；请确认 DeepSeek 账户有可用余额。";
   }
+  document.querySelectorAll(".settings-card p").forEach(p => {
+    if (p.textContent.includes("真实模型询问按本机用户累计限制")) p.textContent = "当前版本直接连接服务商，无需部署 Cloudflare。真实模型不设本机询问次数上限；实际费用、余额与限流由 DeepSeek 账户及平台规则决定。";
+    if (p.textContent.includes("三次限制是本机产品额度")) p.textContent = "真实模型不设本机调用次数上限。每次调用都会产生服务商侧费用或消耗账户额度，请自行管理 DeepSeek 账户余额。";
+  });
+  document.querySelectorAll(".check-line span").forEach(span => {
+    if (span.textContent.includes("演示不消耗三次")) span.innerHTML = "<b>允许“演示分析”按钮</b><br>用本地规则展示完整界面流程，结果会明确标注“非真实 AI”。演示不调用 DeepSeek，也不产生服务商费用。";
+  });
+  document.querySelectorAll(".info-table tr").forEach(row => {
+    const cells = row.querySelectorAll("td"); if (cells.length < 2) return;
+    if (cells[0].textContent.trim() === "真实询问") cells[1].textContent = "不限制次数（仅保留本地调用日志）";
+    if (cells[0].textContent.includes("已用完三次")) { cells[0].textContent = "没有本机次数上限"; cells[1].textContent = "真实模型可持续调用，具体以 DeepSeek 账户余额与平台限流为准。"; }
+    if (cells[1].textContent.includes("错误请求也会消耗一次额度")) cells[1].textContent = "核对 Key、模型 ID 与账户余额；本应用不设次数上限。";
+  });
+  if ($("#clearApiKey")) $("#clearApiKey").onclick = async () => {
+    if (!await confirmAction("清除已保存的 API Key？", "清除后无法继续真实模型体检，已有论文、报告和回应不会删除。", "清除密钥", true)) return;
+    await window.clinic.saveSettings({ clearApiKey: true }); toast("已清除本机密钥"); await renderSettings();
+  };
+};
+const renderAuditBase = renderAudit;
+renderAudit = async function () {
+  await renderAuditBase();
+  const topPill = $(".view-head > .pill");
+  if (topPill && state.settings?.hasApiKey) topPill.textContent = "API 已配置 · 不限制本机次数";
+  const cards = document.querySelectorAll(".guide-card");
+  if (cards[1]) {
+    const note = cards[1].querySelectorAll("p")[1];
+    if (note) note.textContent = "真实模型不设本机询问次数上限；实际费用、余额与限流由 DeepSeek 账户及平台规则决定。演示分析不调用真实 API。";
+  }
+  const status = $(".audit-side .status-card:not(.error):not(.success)");
+  if (status && (status.textContent.includes("准备就绪") || status.textContent.includes("询问额度已用完"))) {
+    status.innerHTML = `<strong>准备就绪</strong>当前范围 ${state.auditText.length} 字符。真实模型不设本机调用次数上限，实际费用由 DeepSeek 账户决定；演示分析不调用 API。`;
+  }
+  const liveButton = $("#runLive");
+  if (liveButton) { liveButton.disabled = false; liveButton.textContent = "开始真实 AI 体检 →"; }
+  const foot = $(".audit-side > .small-text.muted");
+  if (foot) foot.textContent = "API Key 加密保存在本机。请求失败不会删除草稿；是否计费、限流及可用模型以 DeepSeek 平台规则为准。";
 };
 document.addEventListener("keydown", event => { if (event.key === "Escape") closeModal(); });
 window.addEventListener("error", event => toast(event.message || "界面出现未预期错误", "error"));
