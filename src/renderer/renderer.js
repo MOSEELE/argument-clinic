@@ -249,24 +249,24 @@ renderSettings = async function () {
   await renderSettingsBase();
   const base = $("#apiBaseUrl"); const model = $("#apiModel");
   if (base) {
-    base.placeholder = "https://api.deepseek.com/v1";
-    base.nextElementSibling.textContent = "DeepSeek 官方 OpenAI 兼容基础地址为 https://api.deepseek.com/v1，末尾不需要斜杠。";
+    base.placeholder = "https://api.siliconflow.cn/v1";
+    base.nextElementSibling.textContent = "硅基流动 OpenAI 兼容基础地址为 https://api.siliconflow.cn/v1，末尾不需要斜杠。";
   }
   if (model) {
-    model.placeholder = "deepseek-chat";
-    model.nextElementSibling.textContent = "默认使用 deepseek-chat，支持 JSON 输出；请确认 DeepSeek 账户有可用余额。";
+    model.placeholder = "Qwen/Qwen2.5-7B-Instruct";
+    model.nextElementSibling.textContent = "默认使用 Qwen/Qwen2.5-7B-Instruct；免费模型、额度和限流以硅基流动控制台当前标注为准。";
   }
   document.querySelectorAll(".settings-card p").forEach(p => {
-    if (p.textContent.includes("真实模型询问按本机用户累计限制")) p.textContent = "当前版本直接连接服务商，无需部署 Cloudflare。真实模型不设本机询问次数上限；实际费用、余额与限流由 DeepSeek 账户及平台规则决定。";
-    if (p.textContent.includes("三次限制是本机产品额度")) p.textContent = "真实模型不设本机调用次数上限。每次调用都会产生服务商侧费用或消耗账户额度，请自行管理 DeepSeek 账户余额。";
+    if (p.textContent.includes("真实模型询问按本机用户累计限制")) p.textContent = "当前版本直接连接硅基流动。真实模型不设本机询问次数上限；免费额度、速率限制与模型可用性由硅基流动账户及平台规则决定。";
+    if (p.textContent.includes("三次限制是本机产品额度")) p.textContent = "真实模型不设本机调用次数上限。免费 API 仍可能触发硅基流动账户的速率限制、每日额度或模型调整，请在硅基流动控制台查看当前规则。";
   });
   document.querySelectorAll(".check-line span").forEach(span => {
-    if (span.textContent.includes("演示不消耗三次")) span.innerHTML = "<b>允许“演示分析”按钮</b><br>用本地规则展示完整界面流程，结果会明确标注“非真实 AI”。演示不调用 DeepSeek，也不产生服务商费用。";
+    if (span.textContent.includes("演示不消耗三次")) span.innerHTML = "<b>允许“演示分析”按钮</b><br>用本地规则展示完整界面流程，结果会明确标注“非真实 AI”。演示不调用硅基流动，也不消耗 API 额度。";
   });
   document.querySelectorAll(".info-table tr").forEach(row => {
     const cells = row.querySelectorAll("td"); if (cells.length < 2) return;
     if (cells[0].textContent.trim() === "真实询问") cells[1].textContent = "不限制次数（仅保留本地调用日志）";
-    if (cells[0].textContent.includes("已用完三次")) { cells[0].textContent = "没有本机次数上限"; cells[1].textContent = "真实模型可持续调用，具体以 DeepSeek 账户余额与平台限流为准。"; }
+    if (cells[0].textContent.includes("已用完三次")) { cells[0].textContent = "没有本机次数上限"; cells[1].textContent = "应用不限制次数；免费模型额度、速率限制与可用性以硅基流动控制台为准。"; }
     if (cells[1].textContent.includes("错误请求也会消耗一次额度")) cells[1].textContent = "核对 Key、模型 ID 与账户余额；本应用不设次数上限。";
   });
   if ($("#clearApiKey")) $("#clearApiKey").onclick = async () => {
@@ -282,16 +282,16 @@ renderAudit = async function () {
   const cards = document.querySelectorAll(".guide-card");
   if (cards[1]) {
     const note = cards[1].querySelectorAll("p")[1];
-    if (note) note.textContent = "真实模型不设本机询问次数上限；实际费用、余额与限流由 DeepSeek 账户及平台规则决定。演示分析不调用真实 API。";
+    if (note) note.textContent = "真实模型不设本机询问次数上限；免费模型、免费额度、速率限制与可用性由硅基流动账户及平台规则决定。演示分析不调用真实 API。";
   }
   const status = $(".audit-side .status-card:not(.error):not(.success)");
   if (status && (status.textContent.includes("准备就绪") || status.textContent.includes("询问额度已用完"))) {
-    status.innerHTML = `<strong>准备就绪</strong>当前范围 ${state.auditText.length} 字符。真实模型不设本机调用次数上限，实际费用由 DeepSeek 账户决定；演示分析不调用 API。`;
+    status.innerHTML = `<strong>准备就绪</strong>当前范围 ${state.auditText.length} 字符。应用不限制本机调用次数；硅基流动的免费额度、速率限制与模型可用性以控制台为准。`;
   }
   const liveButton = $("#runLive");
   if (liveButton) { liveButton.disabled = false; liveButton.textContent = "开始真实 AI 体检 →"; }
   const foot = $(".audit-side > .small-text.muted");
-  if (foot) foot.textContent = "API Key 加密保存在本机。请求失败不会删除草稿；是否计费、限流及可用模型以 DeepSeek 平台规则为准。";
+  if (foot) foot.textContent = "API Key 加密保存在本机。请求失败不会删除草稿；免费额度、限流及可用模型以硅基流动平台规则为准。";
 };
 document.addEventListener("keydown", event => { if (event.key === "Escape") closeModal(); });
 window.addEventListener("error", event => toast(event.message || "界面出现未预期错误", "error"));
